@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% set active = "history" %}
+{% set intake = assessment.intake if assessment else none %}
+{% block title %}{{ intake.app_name if intake and intake.app_name else "Report " ~ view.run_id[:8] }} — Epic Readiness{% endblock %}
+{% block content %}
+{% if assessment %}{{ m.stepper(3, {1: '/assess', 2: '/assess/plan'}) }}{% endif %}
+<div class="cat-header" style="margin-top:0">
+  <h1 style="margin:0">{{ intake.app_name ~ " — " if intake and intake.app_name }}Epic readiness report</h1>
+</div>
+<p class="subtitle">
+  {% if intake %}{{ labels.users[intake.users] }} &middot; {{ labels.platform[intake.platform] }}{% if intake.health_system %} &middot; {{ intake.health_system }}{% endif %} &middot; {% endif %}
+  {% if run_uses_epic(run) %}Epic sandbox: {{ run.fhir_base_url }}{% else %}Doesn't connect to Epic{% endif %} &middot; {{ run.created_at[:16].replace('T',' ') }} UTC
+</p>
+{% if recheck and not show_all %}
+<h2>Re-check of {{ recheck["items"]|map(attribute="rule_id")|join(", ") }}</h2>
+<p class="muted">Only {{ "this test was" if recheck["items"]|length == 1 else "these tests were" }} checked again. Every other result in this run is carried over unchanged{% if recheck.base_run_id %} from the <a href="/runs/{{ recheck.base_run_id }}">{{ recheck.base_when }} UTC run</a>{% endif %}.</p>
+{% for it in recheck["items"] %}
+<div class="recheck-result">
+  <span class="rid">{{ it.rule_id }}</span>
+  {% if it.before %}{{ m.status_pill(it.before.status, it.before.label) }} <span class="muted">&rarr;</span>{% endif %}
+  {{ m.status_pill(it.now.status, it.now.label) }}
+  {% if it.before and it.before.status == it.now.status %}<span class="muted small">No change</span>{% endif %}
+  <a class="btn small-btn" href="/tests?open={{ it.rule_id }}">Open in Tests</a>
+</div>
+{{ m.finding(it, open=true) }}
+{% endfor %}
+<div class="actions" style="margin-top:1rem"><a class="btn secondary" href="?all=1">Show all {{ view.total }} results in this run</a></div>
+{% else %}
+{% if recheck %}<div class="callout">This run re-checked only {{ recheck["items"]|map(attribute="rule_id")|join(", ") }}. The other results are carried over from the previous run. <a href="/runs/{{ run.run_id }}">Show just the re-check</a></div>{% endif %}
+{% include "_report_body.html" %}
+{% endif %}
+
+{% if assessment %}
+<h2>Assessment scope</h2>
+<div class="card">
+  <dl class="scope">
+    {% if intake.description %}<dt>You described it as</dt><dd>“{{ intake.description }}”</dd>{% endif %}
+    <dt>Signs in</dt><dd>{{ labels.users[intake.users] }}</dd>
+    <dt>App type</dt><dd>{{ labels.platform[intake.platform] }}</dd>
+    <dt>Connects to Epic</dt><dd>{{ labels.epic[intake.epic_connection or "api"] }}</dd>
+    {% if intake.data_use %}<dt>Patient data, in your words</dt><dd>“{{ intake.data_use }}”</dd>{% endif %}
+    <dt>Patient data</dt><dd>{{ [("Reads the chart", intake.reads_chart), ("Saves images", intake.saves_images), ("Sends a PDF document", intake.writes_pdf), ("Writes notes / results", intake.writes_back and not intake.writes_pdf), ("Sends PHI to a third-party AI / cloud", intake.third_party_ai)]|selectattr(1)|map(attribute=0)|join(", ") or "None selected" }}</dd>
+    <dt>Checks run</dt><dd>{{ assessment.included|length }}, chosen from your description</dd>
+  </dl>
+  <div class="actions" style="margin-top:1rem"><a class="btn secondary" href="/assess">Change your answers</a></div>
+</div>
+{% endif %}
+{% endblock %}

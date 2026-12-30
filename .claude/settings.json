@@ -1,0 +1,28 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "../epic-compliance-tool",
+        "../onc-certification-g10-test-kit"
+      ]
+    }
+  },
+  "permissions": {
+    "allow": [
+      "Bash(podman compose *)",
+      "Bash(podman ps*)",
+      "Bash(podman compose logs*)",
+      "Bash(find ../**)",
+      "Bash(git status:*)",
+      "Bash(git add *)",
+      "Bash(git commit -m '*)",
+      "Bash(git push *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Read(../**)"
+    ]
+  }
+}

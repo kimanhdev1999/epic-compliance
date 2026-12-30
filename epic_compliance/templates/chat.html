@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% block title %}New assessment — Epic Readiness{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ asset('chat.css') }}">{% endblock %}
+{% block body_class %}chat-app{% endblock %}
+{% import "_macros.html" as m %}
+{% block main_class %}chat-main{% endblock %}
+{% block content %}
+{{ m.stepper(1, {2: '/assess/plan' if state.ready else '', 3: '/runs/' ~ nav.latest_run_id if nav.latest_run_id else ''}) }}
+{% include "_chat.html" %}
+<template id="avatar-tpl"><div class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 2l2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z" fill="currentColor"/></svg></div></template>
+
+<script>
+(function () {
+  function scrollLog() {
+    var log = document.querySelector('#chat .thread');
+    if (log) log.scrollTop = log.scrollHeight;
+  }
+  function esc(s) { var d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function grow(box, max) {
+    box.style.height = 'auto';
+    box.style.height = Math.min(box.scrollHeight + 2, max || 200) + 'px';
+  }
+  // The summary card's "Edit answers" mode: the same card turns into a form in place.
+  function setAnswersEditing(card, on) {
+    var form = card.querySelector('.answers-form');
+    card.classList.toggle('editing', on);
+    card.querySelector('.understood-view').hidden = on;
+    form.hidden = !on;
+    if (on) {
+      var box = form.querySelector('[data-autogrow]');
+      grow(box, 360);
+      card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      box.focus();
+    } else {
+      form.reset();
+      card.querySelector('[data-edit-answers]').focus();
+    }
+  }
+  var AVATAR = document.querySelector('#avatar-tpl').innerHTML;
+
+  // Show the user's message and a typing indicator while the assistant answers.
+  document.addEventListener('htmx:beforeRequest', function (e) {
+    var form = e.detail.elt;
+    if (form.classList.contains('edit-form') || form.classList.contains('answers-form')) { form.classList.add('busy'); return; }
+    if (form.id !== 'chat-form') return;
+    var box = form.querySelector('textarea');
+    var text = box.value.trim();
+    if (!text) { e.preventDefault(); return; }
+    var chat = document.getElementById('chat');
+    chat.classList.remove('fresh');
+    chat.querySelector('.thread-inner').insertAdjacentHTML('beforeend',
+      '<div class="msg user"><div class="bubble">' + esc(text) + '</div></div>' +
+      '<div class="msg assistant typing">' + AVATAR + '<div class="bubble"><span></span><span></span><span></span></div></div>');
+    chat.querySelectorAll('.suggestions, .quick-replies').forEach(function (el) { el.remove(); });
+    box.value = '';
+    grow(box);
+    form.classList.add('busy');
+    scrollLog();
+  });
+  document.addEventListener('htmx:afterSwap', function (e) {
+    if (e.detail.target.id !== 'chat') return;
+    scrollLog();
+    var box = document.querySelector('#chat-form textarea');
+    if (box) box.focus();
+  });
+  document.addEventListener('input', function (e) {
+    if (e.target.matches('#chat-form textarea')) grow(e.target);
+    else if (e.target.matches('#chat [data-autogrow], #chat .edit-form textarea')) grow(e.target, 360);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') {
+      var editingCard = e.target.closest && e.target.closest('#chat .understood.editing');
+      if (editingCard) { setAnswersEditing(editingCard, false); return; }
+      var editingTurn = e.target.closest && e.target.closest('#chat .user-turn.editing');
+      if (editingTurn) { editingTurn.querySelector('[data-edit-cancel]').click(); return; }
+    }
+    if (e.target.matches('#chat-form textarea') && e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      e.target.form.requestSubmit();
+    }
+  });
+  document.addEventListener('click', function (e) {
+    var answers = e.target.closest('#chat [data-edit-answers], #chat [data-edit-answers-cancel]');
+    if (answers) {
+      setAnswersEditing(answers.closest('[data-understood]'), answers.hasAttribute('data-edit-answers'));
+      return;
+    }
+    var edit = e.target.closest('#chat [data-edit]');
+    if (edit) {
+      var turn = edit.closest('.user-turn');
+      turn.classList.add('editing');
+      turn.querySelector('.edit-form').hidden = false;
+      var area = turn.querySelector('.edit-form textarea');
+      grow(area, 360);
+      area.focus(); area.setSelectionRange(area.value.length, area.value.length);
+      return;
+    }
+    var cancel = e.target.closest('#chat [data-edit-cancel]');
+    if (cancel) {
+      var t = cancel.closest('.user-turn');
+      t.classList.remove('editing');
+      t.querySelector('.edit-form').hidden = true;
+      return;
+    }
+    var pick = e.target.closest('#chat [data-send]');
+    if (pick) {
+      var form = document.getElementById('chat-form');
+      form.querySelector('textarea').value = pick.dataset.send;
+      form.requestSubmit();
+    }
+  });
+  scrollLog();
+})();
+</script>
+{% endblock %}

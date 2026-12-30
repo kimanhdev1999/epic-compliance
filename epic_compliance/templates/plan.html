@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+{% import "_macros.html" as m %}
+{% set active = "assess" %}
+{% block title %}Test plan — Epic Readiness{% endblock %}
+{% block content %}
+{{ m.stepper(2, {1: '/assess', 3: '/runs/' ~ nav.latest_run_id if nav.latest_run_id else ''}) }}
+<h1>Test plan{% if intake.app_name %} for {{ intake.app_name }}{% endif %}</h1>
+<p class="subtitle">
+  {{ plan.included|length }} checks selected for {{ {"mobile": "a native mobile app", "web_browser": "a browser-only web app", "web_server": "a web app with its own backend"}[intake.platform] }}
+  used by {{ intake.users }}{% if intake.health_system %} at {{ intake.health_system }}{% endif %}.
+</p>
+{% if intake.description %}<blockquote class="told">“{{ intake.description }}”</blockquote>{% endif %}
+
+{% if notice %}<div class="callout warn" role="alert">{{ notice }}</div>{% endif %}
+
+{% set needs_patient = plan.launch_profile == "clinician_standalone" %}
+<h2 id="setup">Before you run</h2>
+<form method="post" action="/assess/run" id="run-form"
+      onsubmit="if (this.dataset.sent) return false; this.dataset.sent = '1'; document.getElementById('running').hidden = false;">
+  {% for k, v in intake.model_dump().items() if k not in run_fields %}
+    {% if v is sameas true %}<input type="hidden" name="{{ k }}" value="on">
+    {% elif v is not sameas false %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}
+  {% endfor %}
+  {% if intake.epic_connection == "none" %}
+    <section class="card setup-card" aria-labelledby="opt-noapi">
+      <h3 id="opt-noapi">No Epic sign-in needed</h3>
+      <p class="muted">From your description, the app doesn't connect to Epic's API, so nothing is tested against Epic. The run checks your
+        security answers and turns the reviewer questions into tests you answer with proof.</p>
+      <p class="hint">Not right? Change <strong>Connects to Epic</strong> under <a href="/assess">Edit answers</a>.</p>
+      <button type="submit" name="run_mode" value="live" id="run-btn" class="btn big">Run {{ plan.included|length }} checks</button>
+    </section>
+  {% else %}
+    <section class="card setup-card" aria-labelledby="opt-epic">
+      <h3 id="opt-epic">Epic sandbox</h3>
+      <p class="muted">Signs in to Epic's non-production sandbox (fhir.epic.com) as your app and makes real FHIR calls
+        {%- if needs_patient %} for Epic's test patient{% if intake.test_patient_query == sandbox_patient %} Camila Lopez{% endif %}. Test photos and notes are written to that patient only{% endif %}.</p>
+      <p class="hint">Needed because, from your description, the app signs in to Epic and calls its API. If it doesn't
+        (for example it reads the Epic screen), change <strong>Connects to Epic</strong> under <a href="/assess">Edit answers</a>.</p>
+      <ol class="setup-steps">
+        <li id="step-client" class="{{ 'done' if intake.oauth_client_id }}">
+          <span class="step-mark" aria-hidden="true"></span>
+          <div class="step-body">
+            <label for="oauth_client_id">Non-production client ID</label>
+            <input type="text" id="oauth_client_id" name="oauth_client_id" value="{{ intake.oauth_client_id }}"
+                   placeholder="e.g. bfbab8d8-40e8-…" autocomplete="off">
+            <p class="hint">From your app's registration on <a href="https://fhir.epic.com/Developer/Apps" target="_blank" rel="noopener">fhir.epic.com</a>.</p>
+          </div>
+        </li>
+        <li id="step-signin" class="{{ 'done' if live_token }}">
+          <span class="step-mark" aria-hidden="true"></span>
+          <div class="step-body">
+            <span class="step-title">Sign in to the Epic sandbox</span>
+            <p class="hint" id="signin-hint">{% if live_token %}Signed in. The sign-in lasts until the tool restarts or Epic's token expires.
+              {% else %}Epic's login opens in a small window. Log in as a sandbox test {{ "clinician (e.g. FHIRTWO)" if needs_patient else "patient (MyChart)" }}; it closes by itself when you're done.{% endif %}</p>
+            {% if not live_token %}<a href="/launch" id="signin" target="_blank" class="btn secondary">Sign in to Epic sandbox &rarr;</a>{% endif %}
+          </div>
+        </li>
+      </ol>
+      <button type="submit" name="run_mode" value="live" id="run-btn" class="btn big" disabled>Run {{ plan.included|length }} checks on Epic</button>
+      <p id="run-locked" class="muted small"></p>
+    </section>
+  <details class="more-settings">
+    <summary>More settings</summary>
+    <div class="grid cols-2">
+      <div class="row"><label for="fhir_base_url">FHIR base URL</label>
+        <input type="url" id="fhir_base_url" name="fhir_base_url" value="{{ intake.fhir_base_url }}"></div>
+      {% if needs_patient %}
+      <div class="row"><label for="test_patient_query">Epic test patient search</label>
+        <input type="text" id="test_patient_query" name="test_patient_query" value="{{ intake.test_patient_query }}" autocomplete="off">
+        <p class="hint">Defaults to <code>{{ sandbox_patient }}</code> (Camila Lopez). Change it only to test with another
+          <a href="https://fhir.epic.com/Documentation?docId=testpatients" target="_blank" rel="noopener">sandbox patient</a>; search by MRN so it finds exactly one.</p></div>
+      {% endif %}
+      <div class="row"><label for="app_redirect_uri">Your app's redirect URI</label>
+        <input type="text" id="app_redirect_uri" name="app_redirect_uri" value="{{ intake.app_redirect_uri }}" placeholder="dermscan://callback">
+        <p class="hint">The deep link or URL your app registers with Epic. Only checked by the redirect-URI test (CLIN-012); not used to sign in here.</p></div>
+    </div>
+    <label class="inline-check"><input type="checkbox" name="encounter_required" {{ 'checked' if intake.encounter_required }}> {{ intake.health_system or "The health system" }} files photos and notes against a visit (Encounter)</label>
+  </details>
+  {% endif %}
+</form>
+
+<h2>What will be checked</h2>
+
+<div class="grid cols-3 plan-summary">
+  {% for sec in plan.sections() %}
+  <a class="card stat-card" href="#sec-{{ sec.key }}">
+    <div class="num">{{ sec.checks|length }}</div><div class="lbl">{{ sec.label }}</div>
+  </a>
+  {% endfor %}
+</div>
+
+{% for sec in plan.sections() %}
+<div class="cat-header" id="sec-{{ sec.key }}"><h2>{{ sec.label }}</h2><span class="mini">{{ sec.checks|length }} checks</span></div>
+<div class="card plan-list">
+  {% for c in sec.checks %}
+  <div class="plan-item">
+    <span class="rid">{{ c.rule.id }}</span>
+    <div class="body">
+      <div>{{ c.rule.description }}</div>
+      <div class="why">Why: {{ c.reason }}</div>
+    </div>
+    <span class="badge sev-{{ c.rule.severity }}">{{ c.rule.severity }}</span>
+    <span class="badge type">{{ check_type_labels.get(c.rule.check_type, c.rule.check_type) }}</span>
+  </div>
+  {% endfor %}
+</div>
+{% endfor %}
+
+<div class="actions sticky-actions">
+  <form method="post" action="/assess/resume">
+    <input type="hidden" name="state" value="{{ chat_state }}">
+    <button type="submit" class="btn secondary">&larr; Back to chat</button>
+  </form>
+  <a href="#setup" class="btn">Run setup &uarr;</a>
+  <span id="running" class="muted" hidden><span class="spinner dark"></span> Running checks…</span>
+</div>
+
+<script>
+(function () {
+  var signedIn = {{ 'true' if live_token else 'false' }};
+  var clientId = document.getElementById('oauth_client_id');
+  if (!clientId) return;  // the app doesn't connect to Epic: no sign-in steps
+  var runBtn = document.getElementById('run-btn');
+  var locked = document.getElementById('run-locked');
+
+  // Run unlocks when every setup step is done; the text says what's missing.
+  function update() {
+    // Run unlocks when every setup step is done; the text says what's missing.
+    var missing = [];
+    toggle('step-client', clientId.value.trim()) || missing.push('add your client ID');
+    toggle('step-signin', signedIn) || missing.push('sign in to the Epic sandbox');
+    runBtn.disabled = missing.length > 0;
+    runBtn.title = missing.length ? 'To run on Epic: ' + missing.join(', ') : '';
+    locked.textContent = missing.length ? 'To run on Epic: ' + missing.join(', ') : '';
+  }
+  function toggle(id, ok) { document.getElementById(id).classList.toggle('done', !!ok); return !!ok; }
+  clientId.addEventListener('input', update);
+
+  var signin = document.getElementById('signin');
+  if (signin) signin.addEventListener('click', function (e) {
+    if (!clientId.value.trim()) {
+      e.preventDefault();
+      document.getElementById('signin-hint').textContent = 'Enter your non-production client ID first (step 1).';
+      clientId.focus();
+      return;
+    }
+    var url = '/launch?profile={{ plan.launch_profile }}&client_id=' + encodeURIComponent(clientId.value.trim());
+    this.href = url;
+    var w = 520, h = 720;
+    var popup = window.open(url, 'epic-signin', 'popup,width=' + w + ',height=' + h +
+      ',left=' + Math.round(screenX + (outerWidth - w) / 2) + ',top=' + Math.round(screenY + (outerHeight - h) / 2));
+    if (popup) { e.preventDefault(); popup.focus(); }
+  });
+
+  function signedInNow() {
+    signedIn = true;
+    if (signin) signin.remove();
+    document.getElementById('signin-hint').textContent = 'Signed in. The sign-in lasts until the tool restarts or Epic\'s token expires.';
+    update();
+  }
+  function check(again) {
+    fetch('/launch/status').then(function (r) { return r.json(); }).then(function (s) {
+      if (s.signed_in) signedInNow();
+      else if (again) setTimeout(function () { check(true); }, 2000);
+    }).catch(function () { if (again) setTimeout(function () { check(true); }, 5000); });
+  }
+  window.addEventListener('message', function (e) {
+    if (e.origin !== window.location.origin || !e.data || e.data.type !== 'epic-signin') return;
+    if (e.data.ok) check(false);
+    else document.getElementById('signin-hint').textContent = 'Epic sign-in failed. See the sign-in window for why, then try again.';
+  });
+  if (!signedIn) check(true);
+  update();
+})();
+</script>
+{% endblock %}
